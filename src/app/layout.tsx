@@ -33,6 +33,7 @@ export default function RootLayout({
           inter.variable,
           merriweather.variable
         )}
+        suppressHydrationWarning
       >
         <Providers>{children}</Providers>
       </body>
