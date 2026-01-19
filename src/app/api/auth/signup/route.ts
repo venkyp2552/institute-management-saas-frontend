@@ -7,10 +7,16 @@ export async function POST(request: NextRequest) {
     const { instituteName, adminName, email, password, phone, address, selectedPlan } = body
 
     // Initialize Supabase Client
-    // We use the anon key or service key if available. 
-    // Since we might only have the anon key, we'll use the public signUp flow.
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!
-    const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
+    const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+
+    if (!supabaseUrl || !supabaseKey) {
+      console.error('Missing Supabase environment variables')
+      return NextResponse.json({
+        error: 'Server configuration error: Missing Supabase credentials'
+      }, { status: 500 })
+    }
+
     const supabase = createClient(supabaseUrl, supabaseKey)
 
     // 1. Sign Up User (Public)
@@ -80,8 +86,18 @@ export async function POST(request: NextRequest) {
       user: { id: authData.user.id, email: authData.user.email }
     })
 
-  } catch (error) {
-    console.error('Signup error:', error)
-    return NextResponse.json({ error: 'An unexpected error occurred' }, { status: 500 })
+  } catch (error: any) {
+    console.error('Signup error details:', {
+      message: error.message,
+      stack: error.stack,
+      envSet: {
+        url: !!process.env.NEXT_PUBLIC_SUPABASE_URL,
+        key: !!process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+      }
+    })
+    return NextResponse.json({
+      error: 'An unexpected error occurred',
+      details: process.env.NODE_ENV === 'development' ? error.message : undefined
+    }, { status: 500 })
   }
 }
