@@ -1,23 +1,27 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createAdminClient } from '@/lib/supabase/admin'
-import { createClient } from '@/lib/supabase/server'
+import { createClient } from '@supabase/supabase-js'
 
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
     const { instituteName, adminName, email, password, phone, address, selectedPlan } = body
 
-    // Use admin client to create user and bypass email confirmation
-    const adminSupabase = createAdminClient()
-    
-    // Create user with admin client (auto-confirms email)
-    const { data: authData, error: authError } = await adminSupabase.auth.admin.createUser({
+    // Initialize Supabase Client
+    // We use the anon key or service key if available. 
+    // Since we might only have the anon key, we'll use the public signUp flow.
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!
+    const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+    const supabase = createClient(supabaseUrl, supabaseKey)
+
+    // 1. Sign Up User (Public)
+    const { data: authData, error: authError } = await supabase.auth.signUp({
       email,
       password,
-      email_confirm: true, // Auto-confirm email
-      user_metadata: {
-        full_name: adminName,
-        institute_name: instituteName,
+      options: {
+        data: {
+          full_name: adminName,
+          institute_name: instituteName,
+        }
       }
     })
 
@@ -29,8 +33,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Failed to create user' }, { status: 400 })
     }
 
-    // Create school
-    const { data: schoolData, error: schoolError } = await adminSupabase
+    // 2. Create School (Assuming RLS policies allow insertion by anon or authenticated user)
+    // Even if email is not confirmed, we proceed to create the data structure.
+
+    const { data: schoolData, error: schoolError } = await supabase
       .from('schools')
       .insert({
         name: instituteName,
@@ -45,12 +51,13 @@ export async function POST(request: NextRequest) {
 
     if (schoolError) {
       console.error('School creation error:', schoolError)
-      await adminSupabase.auth.admin.deleteUser(authData.user.id)
+      // Note: We cannot easily delete the user if we don't have service role key, 
+      // but the user exists. We return error.
       return NextResponse.json({ error: 'Failed to create institute profile: ' + schoolError.message }, { status: 400 })
     }
 
-    // Create school admin
-    const { error: adminError } = await adminSupabase
+    // 3. Create School Admin
+    const { error: adminError } = await supabase
       .from('school_admins')
       .insert({
         school_id: schoolData.id,
@@ -62,14 +69,14 @@ export async function POST(request: NextRequest) {
 
     if (adminError) {
       console.error('Admin creation error:', adminError)
-      await adminSupabase.from('schools').delete().eq('id', schoolData.id)
-      await adminSupabase.auth.admin.deleteUser(authData.user.id)
+      // Cleanup attempt (might fail if RLS prevents delete)
+      await supabase.from('schools').delete().eq('id', schoolData.id)
       return NextResponse.json({ error: 'Failed to create admin profile: ' + adminError.message }, { status: 400 })
     }
 
-    return NextResponse.json({ 
-      success: true, 
-      message: 'Account created successfully. You can now sign in.',
+    return NextResponse.json({
+      success: true,
+      message: 'Account created successfully. Please check your email to confirm your account.',
       user: { id: authData.user.id, email: authData.user.email }
     })
 

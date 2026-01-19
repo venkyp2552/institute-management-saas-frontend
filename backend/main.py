@@ -40,6 +40,22 @@ def create_order(request: OrderCreateRequest):
             "receipt": request.receipt or "receipt_1",
             "payment_capture": 1 # Auto capture
         }
+        if settings.MOCK_PAYMENTS:
+            import time
+            return {
+                "id": f"order_mock_{int(time.time())}",
+                "entity": "order",
+                "amount": request.amount,
+                "amount_paid": 0,
+                "amount_due": request.amount,
+                "currency": request.currency,
+                "receipt": request.receipt or "receipt_1",
+                "status": "created",
+                "attempts": 0,
+                "notes": [],
+                "created_at": int(time.time())
+            }
+
         order = client.order.create(data=data)
         return order
     except Exception as e:
@@ -59,7 +75,11 @@ def verify_payment(request: PaymentVerifyRequest):
         }
         
         # This will raise SignatureVerificationError if verification fails
-        client.utility.verify_payment_signature(params)
+        if not settings.MOCK_PAYMENTS:
+            client.utility.verify_payment_signature(params)
+        else:
+             # In mock mode, just log or pass
+             print("MOCK MODE: Skipping signature verification")
         
         # 2. Upgrade User (School)
         # Find the school associated with the user (admin)

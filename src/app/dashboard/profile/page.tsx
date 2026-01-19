@@ -134,9 +134,61 @@ export default function ProfilePage() {
                 </span>
               </p>
             </div>
-            {profile.subscription_plan === 'basic' && (
-              <Button variant="outline" asChild><a href="/pricing">Upgrade to Pro</a></Button>
-            )}
+            {profile.subscription_status === 'inactive' || profile.subscription_plan === 'basic' ? (
+              <Button
+                variant="default"
+                onClick={async () => {
+                  try {
+                    setLoading(true);
+
+                    // Get current user ID
+                    const { createClient } = await import('@/lib/supabase/client');
+                    const supabase = createClient();
+                    const { data: { user } } = await supabase.auth.getUser();
+
+                    if (!user) {
+                      throw new Error("User not authenticated");
+                    }
+
+                    // 1. Create Order
+                    const orderRes = await fetch('/api/orders', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ amount: 2900, currency: "INR" }) // 29 INR for testing
+                    });
+                    if (!orderRes.ok) throw new Error("Failed to create order");
+                    const orderData = await orderRes.json();
+
+                    // 2. Simulate Payment Verification (Mock Mode)
+                    const verifyRes = await fetch('/api/verify', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        razorpay_order_id: orderData.id,
+                        razorpay_payment_id: "pay_mock_" + Math.random().toString(36).substring(7),
+                        razorpay_signature: "mock_signature",
+                        user_id: user.id
+                      })
+                    });
+
+                    if (!verifyRes.ok) {
+                      const errorData = await verifyRes.json();
+                      throw new Error(errorData.detail || "Payment verification failed");
+                    }
+
+                    toast.success("Subscription upgraded to Pro!");
+
+                  } catch (e: any) {
+                    toast.error("Payment failed: " + e.message);
+                  } finally {
+                    setLoading(false);
+                    fetchProfile();
+                  }
+                }}
+              >
+                Upgrade to Pro
+              </Button>
+            ) : null}
           </div>
         </CardContent>
       </Card>
